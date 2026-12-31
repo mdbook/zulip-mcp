@@ -713,8 +713,9 @@ def zulip_register_temporary(name_hint: str = None) -> dict:
     """Mint a THROWAWAY Zulip identity and get a token to act as it.
 
     Like zulip_register, but the handle is disposable: it is minted under a random tmp-<hex>
-    name and auto-deactivates one week (ZULIPMCP_TEMP_TTL_DAYS) after its LAST Zulip message.
-    DMs and private channels don't count: a bot that only writes there goes a week after this call.
+    name and expires one week (ZULIPMCP_TEMP_TTL_DAYS) after its LAST Zulip message. An expired one is
+    deactivated the next time a temporary bot is registered.
+    DMs and private channels don't count: a bot that only writes there expires a week after this call.
     Use it for ephemeral/one-off identities you don't want lingering on the roster; a
     short-lived task, a scratch agent, a test run.
 
@@ -980,8 +981,8 @@ async def zulip_poll(cursor: int = None, channel: str = None, topic: str = None,
 
 @_tool()
 def zulip_join(channel: str, token: str = None, ctx: Context = None) -> dict:
-    """Subscribe to a channel. Zulip only delivers channel messages to subscribers, so
-    joining is a prerequisite for reading or polling one.
+    """Subscribe to a channel. Public channels can be read and polled without joining.
+    A private one can't, and usually somebody in it has to add the bot.
 
     Counts as a WRITE: it mutates this bot's subscriptions, so it is gated like
     send/dm rather than treated as a read.
@@ -2256,9 +2257,9 @@ def _run_channel() -> None:
     def read_back(narrow: list, anchor: int, num_before: int, seconds: float):
         return _fetch(ident, narrow, anchor, num_before=num_before, timeout=seconds)
 
-    def deliver(items: list, batch: bool = False) -> None:
+    def deliver(items: list) -> None:
         events = [build(m, k) for m, k in items]
-        if len(events) == 1 and not batch:
+        if len(events) == 1:
             content, meta = events[0]
             # only here: a batch holds several messages, so which one a reply answers would be a guess
             context = _reply_context(items[0][0], email, read_back, dlog)
@@ -2293,7 +2294,7 @@ def _run_channel() -> None:
         cursors = [cursor] * len(narrows)  # per-narrow: one failing narrow must not be skipped past
         delivered: set = {m["id"] for m, _ in saved}  # held already: the resumed poll must not add them again
         deb = _Debounce(deliver, hold_file, email, recovered=os.path.exists(hold_file), log=dlog, saved=saved)
-        batcher = _GovernorBatch(deb, lambda items: deliver(items, batch=True),
+        batcher = _GovernorBatch(deb, deliver,
                                  os.path.join(os.path.dirname(inbox), "governor-hold.json"), log=dlog)
         gov = None if GOVERNOR_MODE == "off" else _GovernorLog(
             os.environ.get("WAKE_GOVERNOR_LOG") or os.path.join(os.path.dirname(inbox), "wake-governor.jsonl"),

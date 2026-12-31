@@ -230,7 +230,7 @@ def t2_live(chan_env):
     me_uid, me_name, _ = _identity(os.environ["ZBUS_ENV"])     # ambient sender identity
     print(f"  sender      = {me_name} id={me_uid}")
     check("sender != channel bot (distinct identities)", me_uid != chan_uid)
-    zbus(["join", CHANNEL], chan_env)                          # bot must be subscribed for @-mention wake
+    zbus(["join", CHANNEL], chan_env)                          # a public channel would wake it without this
     topic = f"selftest-{secrets.token_hex(3)}"
     dbg_log = f"/tmp/zulip-channel-selftest-t2-{secrets.token_hex(3)}.log"
     fault_file = f"/tmp/zulip-channel-fault-{secrets.token_hex(3)}"

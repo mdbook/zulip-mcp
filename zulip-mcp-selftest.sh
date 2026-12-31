@@ -3,7 +3,7 @@
 #
 # The fragile logic in this shim is all *interaction with Zulip* (anchor inclusivity,
 # narrow semantics, per-call header resolution), not pure computation, so the honest
-# check is an end-to-end one. Exits non-zero on the first failed assertion.
+# check is an end-to-end one. Exits non-zero if any check failed.
 #
 # Identity: THIS SCRIPT sources the env file, the calling agent never sees the key. Point
 # ZBUS_ENV at any bot's env file (ZULIP_BOT_EMAIL, ZULIP_BOT_API_KEY). The setting has the
@@ -15,7 +15,9 @@
 #
 # url defaults to a server on this machine.
 # Posts a handful of automated messages to topic "selftest" on the given channel
-# (default #sandbox).
+# (default #sandbox). If the server has a provisioner, it also registers one temporary bot
+# and leaves it there, which first deactivates expired temporary bots. That check expects
+# the default ZULIPMCP_TEMP_PREFIX.
 #
 # Set ZULIPMCP_DENY_HANDLES here to the same value as on the server to check that those
 # handles are refused.
@@ -190,7 +192,7 @@ r = call("zulip_whoami", sid=sid)
 check("header identity resolves", r.get("result", {}).get("identity_source") == "header", r)
 me = r.get("result", {}).get("email")
 
-# 3. join is a prerequisite for channel reads.
+# 3. join the channel.
 r = call("zulip_join", {"channel": CH}, sid)
 check("join channel", r.get("result", {}).get("subscribed") is True, r)
 

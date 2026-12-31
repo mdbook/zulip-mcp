@@ -372,6 +372,8 @@ class HeldMessages(unittest.TestCase):
             refusal = refuse(now) if refuse else None
             if refusal:
                 return refusal
+            if num_before and anchor != "newest":  # the reply context reads a chat back
+                return [m for m in server if m["id"] <= anchor]
             if narrow and narrow[0]["operand"] != "dm":
                 return []
             return server[-1:] if anchor == "newest" else [m for m in server if m["id"] >= anchor]
@@ -410,6 +412,30 @@ class HeldMessages(unittest.TestCase):
         server = [dm(101, body="first"), dm(102, OWNER, "second"), dm(103, body="sent while it was down")]
         [event] = self.run_channel(server)
         self.assertEqual(event["meta"]["msg_ids"], "101,102,103")
+
+    def test_a_lone_dm_in_batch_mode_is_a_normal_event_with_reply_context(self):
+        chat = {"timestamp": 1_700_000_000,
+                "display_recipient": [{"id": 1, "email": BOT}, {"id": 2, "email": OWNER}]}
+        yes, other = dm(3, OWNER, "yes", **chat), dm(2, "peer-bot@z.example")
+        for arrivals, kind in (({2: yes}, "dm"), ({2: other, 4: yes}, "batch")):
+            with self.subTest(kind=kind):
+                server = [dm(1, BOT, "Restart web?", **chat)]
+
+                def arrive(now):  # refuses nothing: messages come in once the channel is armed
+                    if now in arrivals:
+                        server.append(arrivals.pop(now))
+
+                [event] = self.run_channel(
+                    server, ticks=3, refuse=arrive, WAKE_GOVERNOR="batch", WAKE_GOVERNOR_HOURS="0-24",
+                    ZULIP_CHANNEL_OWNER_EMAIL=OWNER, ZULIP_CHANNEL_REPLY_CONTEXT=OWNER)
+                self.assertEqual(event["meta"]["kind"], kind)
+                context = event["meta"].get("bot_own_earlier_messages")
+                if kind == "dm":
+                    self.assertEqual(event["content"], "yes")
+                    self.assertEqual([m["text"] for m in json.loads(context)], ["Restart web?"])
+                else:  # which of the messages the reply answers would be a guess
+                    self.assertEqual(event["meta"]["msg_ids"], "2,3")
+                    self.assertIsNone(context)
 
     def checks(self):
         """When the channel asked Zulip for new messages, and with which narrow (arming is not included)."""
@@ -933,8 +959,11 @@ class Permissions(unittest.TestCase):
 
 class McpVersion(unittest.TestCase):
     def test_every_file_names_the_same_supported_version(self):
+        names = ["zulip-mcp.py", "zulip-channel-selftest.py", "README.md"]
+        if SCRIPT.with_name(".gitlab-ci.yml").exists():  # the public copy does not have it
+            names.append(".gitlab-ci.yml")
         found = {name: set(re.findall(r"mcp\[cli\]==([\d.]+)", SCRIPT.with_name(name).read_text(encoding="utf-8")))
-                 for name in ("zulip-mcp.py", "zulip-channel-selftest.py", ".gitlab-ci.yml", "README.md")}
+                 for name in names}
         [version] = found["zulip-mcp.py"]
         self.assertEqual(found, dict.fromkeys(found, {version}))
         major, minor = map(int, version.split(".")[:2])

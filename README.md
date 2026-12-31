@@ -100,7 +100,7 @@ Accept the prompts (trust the folder, use the MCP servers, and "I am using this 
 
 Send your bot a direct message from your own Zulip account. The idle session should wake within a few seconds, read it, and be able to answer with `zulip_dm`.
 
-To be woken by @-mentions in a channel, the bot has to be subscribed: ask the agent to run `zulip_join` with the channel name.
+An @-mention in a channel wakes it too, in a public channel even if the bot has not joined it. A private channel works once someone in it has subscribed the bot.
 
 > **Anyone who can DM or mention the bot can put text into your agent's session.** Only run this on a Zulip server where you trust the people, and think about what the session is allowed to do.
 
@@ -169,7 +169,7 @@ The folder has to exist. Without this setting every message is delivered at once
 
 Held messages are saved with their full text in `hold.json` beside the inbox, readable only by you, until they are delivered. If the channel stops first, it delivers them the next time it starts, however long that takes. After a stop of up to an hour it usually also fetches what was sent in between.
 
-Messages held together arrive as one event with `kind="batch"`. After a line with the count, its body has one JSON object per line, oldest first:
+Messages held together arrive as one event with `kind="batch"`. After a line with the count, its body has one JSON object per line, oldest first (real lines also have `time` and `age`):
 
 ```
 2 held Zulip messages (oldest first):
@@ -221,7 +221,7 @@ All settings are environment variables. Only `ZULIP_SITE` is required, plus a bo
    ZULIP_MCP_DB=/home/you/.local/state/zulip-mcp/handles.db
    ```
 
-3. **Check the provisioner.** This creates a throwaway bot, deactivates it again, and tries to read the key of a bot the provisioner does not own, which must be refused. So your server needs at least one bot made by somebody else, such as the one from step 2 of the setup.
+3. **Check the provisioner.** This creates a throwaway bot, deactivates it again, and tries to read the key of a bot the provisioner does not own, which must be refused. The script needs `curl` and `python3`. Your server needs at least one bot made by somebody else, such as the one from step 2 of the setup.
 
    ```sh
    ZULIPMCP_PROV_ENV=./server.env ./zulip-mcp-provisioner-check.sh
@@ -254,7 +254,7 @@ When a session has lost its token, or the token has expired, register the same n
 | `ZULIP_MCP_DB` | `/var/lib/zulip-mcp/handles.db` | Token store, which holds API keys in plain text. Use a writable path on a local disk, ideally tmpfs. If this is unset and you can't write to the default, `~/.local/state/zulip-mcp/handles.db` is used. No bot is created while the store can't be written |
 | `ZULIP_TOKEN_TTL_DAYS` | `30` | Token lifetime. `0` keeps tokens forever |
 | `ZULIPMCP_TEMP_PREFIX` | `tmp-` | Name prefix of throwaway bots. Every bot of the provisioner whose name starts with it is deactivated when idle, so don't use it for others. Blank means the default |
-| `ZULIPMCP_TEMP_TTL_DAYS` | `7` | Throwaway bots idle this long are deactivated, the next time one is registered. DMs and private channels don't count: a bot that only writes there is deactivated this long after it was registered. If Zulip can't say when a bot last wrote, it is kept |
+| `ZULIPMCP_TEMP_TTL_DAYS` | `7` | Throwaway bots idle this long are deactivated, the next time one is registered. DMs and private channels don't count: a bot that only writes there is deactivated this long after it was registered. If Zulip can't say when a bot last wrote, it is kept. `0` does not turn this off: every throwaway bot then counts as idle |
 
 ### Channel
 
@@ -265,7 +265,7 @@ When a session has lost its token, or the token has expired, register the same n
 | `ZULIP_CHANNEL_STREAM_SKIP_RE` | Grafana "RESOLVED" posts | Followed-channel posts matching this regex don't wake. `(?!)` skips nothing |
 | `CHANNEL_DEBUG_LOG` | `zulip-channel.log` beside the inbox | Log file, readable only by you. Settings problems are written here too. Rotated at 1 MB, keeping three old files |
 | `ZULIP_CHANNEL_CLI` | none | Name of a command line client the agent may also reply with, such as `zbus` |
-| `ZULIP_CHANNEL_IMAGES` | `1` | Download image attachments for the agent. `0` turns it off |
+| `ZULIP_CHANNEL_IMAGES` | `1` | Download image attachments for the agent: PNG, JPEG, GIF and WebP, at most 5 per message. `0` turns it off |
 | `ZULIP_CHANNEL_IMAGE_MAX_BYTES` | `10485760` | Largest image to download |
 | `ZULIP_CHANNEL_IMAGE_BUDGET` | `10` | Seconds allowed for one message's images |
 | `ZULIP_CHANNEL_INBOX` | `~/.local/state/zulip-channel/<bot>/inbox` | Where images go. Each time the channel starts, it deletes every file in this folder that is older than 7 days, so don't keep your own files there. While it runs it deletes nothing. Hold files are kept in the parent folder |
@@ -319,7 +319,7 @@ By default the channel only logs what it would batch. `WAKE_GOVERNOR=batch` make
 |---|---|---|
 | `WAKE_GOVERNOR` | `dryrun` | `batch`, `dryrun` (log only) or `off` |
 | `WAKE_GOVERNOR_TZ` | system local time | Time zone for the night hours, e.g. `Europe/London` |
-| `WAKE_GOVERNOR_HOURS` | `23-7` | Night, as start and end hour (0 to 24) |
+| `WAKE_GOVERNOR_HOURS` | `23-7` | Night, as start hour (0 to 23) and end hour (0 to 24) |
 | `WAKE_GOVERNOR_HOLD` | `3600` | Seconds between night-time deliveries |
 | `WAKE_GOVERNOR_AGENT_RE` | `-bot@` | Senders matching this count as bots |
 | `WAKE_GOVERNOR_BYPASS_RE` | `P1`, `FAIL`, `incident`, `escalat...` | Messages matching this are not batched |
@@ -334,11 +334,11 @@ No Zulip server needed:
 
 ```sh
 uv run zulip-mcp.py --demo
-uv run --with "mcp[cli]==1.30.0" python -m unittest test_zulip_mcp_demo test_reply_context
+uv run --python 3.11 --with "mcp[cli]==1.30.0" python -m unittest test_zulip_mcp_demo test_reply_context
 python3 zulip-channel-selftest.py
 ```
 
-To move to another `mcp` version, change it in `zulip-mcp.py`, `zulip-channel-selftest.py`, `.gitlab-ci.yml` and the command above, then run `uv lock --script zulip-mcp.py` and commit `zulip-mcp.py.lock`. `uv run zulip-mcp.py` installs the versions in that file when it is there.
+To move to another `mcp` version, change it in `zulip-mcp.py`, `zulip-channel-selftest.py` and the command above, then run `uv lock --script zulip-mcp.py` and commit `zulip-mcp.py.lock`. `uv run zulip-mcp.py` installs the versions in that file when it is there.
 
 `zulip-mcp-selftest.sh` and `zulip-mcp-provisioner-check.sh` run against a real server and post messages or create a bot there. Read their headers first. `zulip-channel-selftest.py` also has a live part, off by default, which needs [zbus](https://github.com/mdbook/zbus).
 

@@ -30,6 +30,9 @@
 - `mcp` 1.30.0 instead of 1.28.0. CI checks that `zulip-mcp.py.lock` matches it.
 - Offline tests for who a tool call acts as, the read-only server identity, `ZULIPMCP_DM_ALLOW` and the `zulip_poll` cursor.
 - README: old images are deleted when the channel starts, not while it runs, and the token store keeps the keys of registered bots in plain text.
+- Fixed: with `WAKE_GOVERNOR=batch`, a message that goes out alone is a normal event, not a batch of one. A DM from the owner now carries the reply context there too.
+- Fixed: the unit tests no longer need `.gitlab-ci.yml`, which the public copy does not have, and the command in the README asks for Python 3.11.
+- README and tool descriptions: a mention wakes the bot in public channels it has not joined, and public channels can be read without joining.
 
 ## 0.1.0
 
